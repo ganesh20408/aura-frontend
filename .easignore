@@ -1,8 +1,12 @@
-# Ignore large binaries and artifacts
+# Ignore large binaries, documents, and artifacts
 *.apk
 *.aab
 *.zip
 *.tar.gz
+*.docx
+*.doc
+*.pptx
+*.ppt
 
 # Dependencies
 node_modules/
