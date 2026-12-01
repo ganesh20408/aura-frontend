@@ -1,18 +1,19 @@
-import React, { useRef, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  View,
+  ActivityIndicator,
+  Animated,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StatusBar as RNStatusBar,
+  StyleSheet,
   Text,
   TouchableOpacity,
-  Modal,
-  Animated,
-  ScrollView,
-  StyleSheet,
-  Pressable,
-  Platform,
-  StatusBar as RNStatusBar
+  View
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ORDERED_TABS, getOrderedTabs } from '../constants/auraData';
+import { getOrderedTabs } from '../constants/auraData';
 import { useAuraTheme } from '../theme/ThemeContext';
 
 export default function AdaptiveNavigation({
@@ -25,14 +26,17 @@ export default function AdaptiveNavigation({
   onSelectTab,
   user,
   mainAdminBackup,
-  onExitPOV
+  onExitPOV,
+  onRefreshData,
+  isRefreshing = false,
+  onOpenAuraSync
 }) {
   const { theme, isDark, toggleTheme } = useAuraTheme();
   const insets = useSafeAreaInsets();
   const topInset = Platform.OS === 'android' ? Math.max(insets.top, RNStatusBar.currentHeight || 28) : insets.top;
   const bottomInset = insets.bottom;
-  const slideAnim = useRef(new Animated.Value(-320)).current;
-  const backdropAnim = useRef(new Animated.Value(0)).current;
+  const [slideAnim] = useState(() => new Animated.Value(-320));
+  const [backdropAnim] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     if (offCanvasVisible) {
@@ -63,7 +67,7 @@ export default function AdaptiveNavigation({
         })
       ]).start();
     }
-  }, [offCanvasVisible]);
+  }, [offCanvasVisible, slideAnim, backdropAnim]);
 
   const renderTabItems = (isExpandedView, closeAfterPress = false) =>
     getOrderedTabs(user).map((tab) => {
@@ -156,7 +160,7 @@ export default function AdaptiveNavigation({
             </TouchableOpacity>
           </View>
 
-          {/* Off-Canvas Quick Launcher + Theme Toggle */}
+          {/* Off-Canvas Quick Launcher + Refresh + Theme Toggle */}
           <View style={styles.sidebarActionRow}>
             <TouchableOpacity
               accessibilityRole="button"
@@ -168,8 +172,30 @@ export default function AdaptiveNavigation({
               onPress={() => setOffCanvasVisible(true)}
             >
               <Text style={{ color: theme.accent, fontSize: 12, fontWeight: 'bold' }}>
-                {sidebarExpanded ? '🧭 Off-Canvas Hub' : '🧭'}
+                {sidebarExpanded ? '🧭 Hub' : '🧭'}
               </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Refresh all AURA data feeds"
+              disabled={isRefreshing}
+              style={[
+                styles.iconButton,
+                {
+                  backgroundColor: theme.surfaceElevated,
+                  borderColor: theme.border,
+                  marginLeft: 6,
+                  opacity: isRefreshing ? 0.65 : 1
+                }
+              ]}
+              onPress={() => onRefreshData && onRefreshData()}
+            >
+              {isRefreshing ? (
+                <ActivityIndicator size="small" color={theme.primary} />
+              ) : (
+                <Text style={{ fontSize: 15 }}>🔄</Text>
+              )}
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -182,6 +208,27 @@ export default function AdaptiveNavigation({
               <Text style={{ fontSize: 15 }}>{isDark ? '☀️' : '🌙'}</Text>
             </TouchableOpacity>
           </View>
+
+          {onOpenAuraSync && (
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Open AURA Sync Interactive Walkthrough"
+              style={[
+                styles.utilityBtn,
+                {
+                  backgroundColor: theme.surfaceElevated,
+                  borderColor: theme.accent,
+                  marginTop: 6,
+                  paddingHorizontal: sidebarExpanded ? 10 : 4
+                }
+              ]}
+              onPress={onOpenAuraSync}
+            >
+              <Text style={{ color: theme.accent, fontWeight: '800', fontSize: sidebarExpanded ? 12 : 16 }} numberOfLines={1}>
+                {sidebarExpanded ? '🚀 AURA Sync Tour' : '🚀'}
+              </Text>
+            </TouchableOpacity>
+          )}
 
           {mainAdminBackup && (
             <View style={{ paddingHorizontal: sidebarExpanded ? 10 : 8, marginTop: 8 }}>
@@ -257,19 +304,71 @@ export default function AdaptiveNavigation({
             </View>
 
             <View style={{ paddingHorizontal: 14, paddingTop: 10 }}>
-              <TouchableOpacity
-                accessibilityRole="switch"
-                accessibilityState={{ checked: isDark }}
-                style={[
-                  styles.utilityBtn,
-                  { backgroundColor: theme.surfaceElevated, borderColor: theme.border, marginBottom: 8 }
-                ]}
-                onPress={toggleTheme}
-              >
-                <Text style={{ color: theme.text, fontWeight: 'bold', fontSize: 12 }}>
-                  {isDark ? '☀️ Switch to Clean Light Mode' : '🌙 Switch to Deep Slate Dark Mode'}
-                </Text>
-              </TouchableOpacity>
+              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Reload feeds without restarting app"
+                  disabled={isRefreshing}
+                  style={[
+                    styles.utilityBtn,
+                    {
+                      backgroundColor: theme.primarySoft,
+                      borderColor: theme.primary,
+                      flex: 1,
+                      flexDirection: 'row',
+                      gap: 6,
+                      opacity: isRefreshing ? 0.65 : 1
+                    }
+                  ]}
+                  onPress={() => onRefreshData && onRefreshData()}
+                >
+                  {isRefreshing ? (
+                    <ActivityIndicator size="small" color={theme.primary} />
+                  ) : (
+                    <Text style={{ fontSize: 13 }}>🔄</Text>
+                  )}
+                  <Text style={{ color: theme.accent, fontWeight: 'bold', fontSize: 12 }}>
+                    {isRefreshing ? 'Reloading...' : 'Reload Data'}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  accessibilityRole="switch"
+                  accessibilityState={{ checked: isDark }}
+                  style={[
+                    styles.utilityBtn,
+                    { backgroundColor: theme.surfaceElevated, borderColor: theme.border, flex: 1 }
+                  ]}
+                  onPress={toggleTheme}
+                >
+                  <Text style={{ color: theme.text, fontWeight: 'bold', fontSize: 12 }} numberOfLines={1}>
+                    {isDark ? '☀️ Light' : '🌙 Dark'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {onOpenAuraSync && (
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Open AURA Sync Interactive Walkthrough"
+                  style={[
+                    styles.utilityBtn,
+                    {
+                      backgroundColor: theme.surfaceElevated,
+                      borderColor: theme.accent,
+                      marginBottom: 8
+                    }
+                  ]}
+                  onPress={() => {
+                    setOffCanvasVisible(false);
+                    onOpenAuraSync();
+                  }}
+                >
+                  <Text style={{ color: theme.accent, fontWeight: '800', fontSize: 12 }}>
+                    🚀 AURA Sync • Walkthrough & Help
+                  </Text>
+                </TouchableOpacity>
+              )}
 
               {mainAdminBackup && (
                 <TouchableOpacity

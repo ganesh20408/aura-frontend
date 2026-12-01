@@ -44,6 +44,8 @@ yarn-error.*
 *.apk
 *.aab
 
-# presentation files (do not commit)
+# presentation & report documents (do not commit)
 *.pptx
 *.ppt
+*.docx
+*.doc

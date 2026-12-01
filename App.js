@@ -50,6 +50,7 @@ import {
 import { ThemeProvider, useAuraTheme } from './src/theme/ThemeContext';
 import AdaptiveNavigation from './src/components/AdaptiveNavigation';
 import InAppPdfReader from './src/components/InAppPdfReader';
+import AuraSyncWalkthrough from './src/components/AuraSyncWalkthrough';
 import {
   initNotificationsAsync,
   displaySystemNotification,
@@ -343,6 +344,11 @@ function AuraWorkspace() {
   // --- IN-APP PDF READER MODAL ---
   const [pdfModal, setPdfModal] = useState({ visible: false, url: '', title: '' });
 
+  // --- AURA SYNC WALKTHROUGH & MANUAL SIDEBAR REFRESH ---
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [auraSyncVisible, setAuraSyncVisible] = useState(false);
+  const [auraSyncFirstLogin, setAuraSyncFirstLogin] = useState(false);
+
   // --- TAB 2: ADMIN ACADEMIC LIBRARY FILTER ---
   const [adminLibraryDept, setAdminLibraryDept] = useState('All Departments');
 
@@ -500,6 +506,19 @@ function AuraWorkspace() {
   useEffect(() => {
     if (token && user) {
       fetchAllData();
+      if (user.needsFirstLoginTour && !mainAdminBackup) {
+        (async () => {
+          try {
+            const localSeen = await AsyncStorage.getItem(`@aura_sync_seen_${user._id}`);
+            if (!localSeen) {
+              setAuraSyncFirstLogin(true);
+              setAuraSyncVisible(true);
+            }
+          } catch (e) {
+            console.log('AURA Sync check note:', e.message);
+          }
+        })();
+      }
       (async () => {
         const pushToken = await initNotificationsAsync();
         if (pushToken) {
@@ -516,6 +535,36 @@ function AuraWorkspace() {
       })();
     }
   }, [token]);
+
+  const handleCloseAuraSync = async () => {
+    setAuraSyncVisible(false);
+    if (user?._id) {
+      await AsyncStorage.setItem(`@aura_sync_seen_${user._id}`, '1').catch(() => {});
+      if (user.needsFirstLoginTour && !mainAdminBackup) {
+        const updatedUser = { ...user, needsFirstLoginTour: false };
+        setUser(updatedUser);
+        await AsyncStorage.setItem('@aura_user', JSON.stringify(updatedUser)).catch(() => {});
+        axios.post(`${BACKEND_URL}/api/users/aura-sync-complete`, {}, apiHeader).catch(() => {});
+      }
+    }
+    setAuraSyncFirstLogin(false);
+  };
+
+  const handleManualRefresh = async () => {
+    if (isRefreshing) return;
+    setIsRefreshing(true);
+    try {
+      const mePromise = axios.get(`${BACKEND_URL}/api/auth/me`, apiHeader).catch(() => null);
+      const [, meRes] = await Promise.all([fetchAllData(), mePromise]);
+      if (meRes?.data?.user && !mainAdminBackup) {
+        setUser(meRes.data.user);
+        syncProfileState(meRes.data.user);
+        await AsyncStorage.setItem('@aura_user', JSON.stringify(meRes.data.user)).catch(() => {});
+      }
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
 
   const apiHeader = useMemo(() => ({
     headers: { Authorization: `Bearer ${token}` }
@@ -1192,20 +1241,22 @@ function AuraWorkspace() {
 
   const handleCreateJob = async () => {
     if (!jobCompany.trim()) return Alert.alert('Required', 'Please enter Company name.');
-    if (!jobRole.trim()) return Alert.alert('Required', 'Please enter Role title.');
-    if (!jobDescription.trim()) return Alert.alert('Required', 'Please provide job description & requirements.');
-    if (!jobApplyUrl.trim()) return Alert.alert('Required', 'Please provide an application or LinkedIn link.');
+    if (!jobRole.trim()) return Alert.alert('Required', 'Please enter Internship Role title.');
+    if (!jobDescription.trim()) return Alert.alert('Required', 'Please provide internship description & qualifications.');
+    if (!jobApplyUrl.trim()) return Alert.alert('Required', 'Please provide an Official Application Website URL.');
     if (jobTargetDepts.length === 0) return Alert.alert('Target Needed', 'Select at least one eligible department.');
 
     try {
       setJobSubmitting(true);
+      const cleanSource = jobSourceUrl.trim();
       await axios.post(`${BACKEND_URL}/api/jobs`, {
         company: jobCompany.trim(),
         role: jobRole.trim(),
         jobType,
         description: jobDescription.trim(),
         applyUrl: jobApplyUrl.trim(),
-        sourceUrl: jobSourceUrl.trim(),
+        sourceUrl: cleanSource,
+        isManualPost: !cleanSource,
         location: jobLocation.trim(),
         stipendOrSalary: jobStipend.trim(),
         deadline: jobDeadline.trim(),
@@ -1222,7 +1273,7 @@ function AuraWorkspace() {
       setJobSourceUrl('');
       setJobDeadline('');
       setHiringSubTab('radar');
-      Alert.alert('Success', 'Hiring post submitted! Department in-charges have been notified for review & approval.');
+      Alert.alert('Success', 'Intern opening submitted! Department Internship In-Charges have been notified for review & approval.');
     } catch (err) {
       Alert.alert('Error', err.response?.data?.error || err.message);
     } finally {
@@ -1291,14 +1342,14 @@ function AuraWorkspace() {
       );
       await fetchAllData();
       if (reviewJobModal) setReviewJobModal(null);
-      Alert.alert('Rejected', `Hiring update rejected for department ${dept}.`);
+      Alert.alert('Rejected', `Internship opening rejected for department ${dept}.`);
     } catch (err) {
       Alert.alert('Reject Error', err.response?.data?.error || err.message);
     }
   };
 
   const handleDeleteJob = async (jobId) => {
-    Alert.alert('Confirm Delete', 'Are you sure you want to delete this hiring update?', [
+    Alert.alert('Confirm Delete', 'Are you sure you want to delete this internship opening?', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
@@ -1307,7 +1358,7 @@ function AuraWorkspace() {
           try {
             await axios.delete(`${BACKEND_URL}/api/jobs/${jobId}`, apiHeader);
             await fetchAllData();
-            Alert.alert('Deleted', 'Hiring post removed.');
+            Alert.alert('Deleted', 'Internship opening removed.');
           } catch (err) {
             Alert.alert('Error', err.response?.data?.error || err.message);
           }
@@ -2674,12 +2725,12 @@ function AuraWorkspace() {
 
         return (
           <View style={[styles.sectionCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-            <Text style={[styles.sectionHeader, { color: theme.text }]}>💼 5. Campus Updates</Text>
+            <Text style={[styles.sectionHeader, { color: theme.text }]}>💼 5. Intern Radar</Text>
             <Text style={[styles.sectionSub, { color: theme.textMuted }]}>
-              Verified hiring radar, corporate openings & placement broadcasts targeted strictly by department and year.
+              Verified internship radar & department-curated openings targeted strictly by department and year.
             </Text>
 
-            {/* SUB-TABS: Hiring Radar (Default) | Approvals (if In-Charge/Admin) | Post Opening */}
+            {/* SUB-TABS: Intern Radar (Default) | 1-Tap Reviews (if In-Charge/Admin) | Intern Opening */}
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginVertical: 12 }}>
               <TouchableOpacity
                 style={[
@@ -2694,7 +2745,7 @@ function AuraWorkspace() {
                 onPress={() => setHiringSubTab('radar')}
               >
                 <Text style={{ color: hiringSubTab === 'radar' ? '#fff' : theme.text, fontWeight: '700', fontSize: 13 }}>
-                  💼 Hiring Radar ({publishedJobs.length})
+                  💼 Intern Radar ({publishedJobs.length})
                 </Text>
               </TouchableOpacity>
 
@@ -2731,41 +2782,41 @@ function AuraWorkspace() {
                   onPress={() => setHiringSubTab('create')}
                 >
                   <Text style={{ color: hiringSubTab === 'create' ? '#fff' : theme.text, fontWeight: '700', fontSize: 13 }}>
-                    ➕ Post Opening
+                    ➕ Intern Opening
                   </Text>
                 </TouchableOpacity>
               )}
             </View>
 
             <LocalizedSearchBar
-              sectionLabel="Updates & Hiring"
+              sectionLabel="Intern Radar & Openings"
               value={localSearch.updates}
               onChange={(v) => updateLocalSearch('updates', v)}
             />
 
-            {/* VIEW 1: POST OPENING FORM */}
+            {/* VIEW 1: INTERN OPENING FORM */}
             {hiringSubTab === 'create' && (
               <View style={[styles.resourceCard, { backgroundColor: theme.card, borderColor: theme.border, marginTop: 8 }]}>
                 <Text style={[styles.cardTitle, { color: theme.text, marginBottom: 8 }]}>
-                  📝 Post New Hiring Opportunity
+                  📝 Post New Intern Opening
                 </Text>
                 <Text style={{ color: theme.textMuted, fontSize: 12, marginBottom: 12 }}>
-                  Submit hiring details from LinkedIn or recruiters. AI Auto-Tagging will extract eligible departments and default target years.
+                  Submit internship details manually or from LinkedIn. AI Auto-Tagging will extract eligible departments and default target years.
                 </Text>
 
-                <Text style={[styles.label, { color: theme.text }]}>Company Name *</Text>
+                <Text style={[styles.label, { color: theme.text }]}>Company / Organization *</Text>
                 <TextInput
                   style={[styles.input, { backgroundColor: theme.surface, color: theme.text, borderColor: theme.border }]}
-                  placeholder="e.g. Google, Microsoft, Zoho, L&T..."
+                  placeholder="e.g. Google, Microsoft, Zoho, Qualcomm..."
                   placeholderTextColor={theme.textMuted}
                   value={jobCompany}
                   onChangeText={setJobCompany}
                 />
 
-                <Text style={[styles.label, { color: theme.text }]}>Role Title *</Text>
+                <Text style={[styles.label, { color: theme.text }]}>Internship Role Title *</Text>
                 <TextInput
                   style={[styles.input, { backgroundColor: theme.surface, color: theme.text, borderColor: theme.border }]}
-                  placeholder="e.g. SDE Intern, Embedded Systems Trainee, Architect Intern..."
+                  placeholder="e.g. SDE Intern, Embedded Systems Intern, Architect Intern..."
                   placeholderTextColor={theme.textMuted}
                   value={jobRole}
                   onChangeText={setJobRole}
@@ -2773,7 +2824,7 @@ function AuraWorkspace() {
 
                 <View style={styles.rowBetween}>
                   <View style={{ flex: 1, marginRight: 6 }}>
-                    <Text style={[styles.label, { color: theme.text }]}>Job Type</Text>
+                    <Text style={[styles.label, { color: theme.text }]}>Internship Track</Text>
                     <AccessibleChipGroup
                       options={JOB_TYPES}
                       selected={jobType}
@@ -2791,35 +2842,50 @@ function AuraWorkspace() {
                   onChangeText={setJobLocation}
                 />
 
-                <Text style={[styles.label, { color: theme.text }]}>Stipend / CTC</Text>
+                <Text style={[styles.label, { color: theme.text }]}>Monthly Stipend (Optional)</Text>
                 <TextInput
                   style={[styles.input, { backgroundColor: theme.surface, color: theme.text, borderColor: theme.border }]}
-                  placeholder="e.g. ₹45,000 / month, 8.5 LPA, As per industry standards"
+                  placeholder="e.g. ₹25,000 / month, Unpaid / Certificate"
                   placeholderTextColor={theme.textMuted}
                   value={jobStipend}
                   onChangeText={setJobStipend}
                 />
 
-                <Text style={[styles.label, { color: theme.text }]}>Application URL (LinkedIn or Career Link) *</Text>
+                <Text style={[styles.label, { color: theme.text }]}>Official Application Website URL *</Text>
                 <TextInput
                   style={[styles.input, { backgroundColor: theme.surface, color: theme.text, borderColor: theme.border }]}
-                  placeholder="https://linkedin.com/jobs/view/... or career portal link"
+                  placeholder="https://company.com/careers/apply..."
                   placeholderTextColor={theme.textMuted}
                   value={jobApplyUrl}
                   onChangeText={setJobApplyUrl}
                   autoCapitalize="none"
                 />
 
+                <Text style={[styles.label, { color: theme.text }]}>
+                  Original LinkedIn Post URL (Optional — leave blank for manual posts)
+                </Text>
+                <TextInput
+                  style={[styles.input, { backgroundColor: theme.surface, color: theme.text, borderColor: theme.border, marginBottom: 4 }]}
+                  placeholder="https://www.linkedin.com/posts/... (leave blank if manual)"
+                  placeholderTextColor={theme.textMuted}
+                  value={jobSourceUrl}
+                  onChangeText={setJobSourceUrl}
+                  autoCapitalize="none"
+                />
+                <Text style={{ color: theme.textMuted, fontSize: 11, marginBottom: 10 }}>
+                  Manual posts without a LinkedIn source automatically hide the LinkedIn link button and badge.
+                </Text>
+
                 <Text style={[styles.label, { color: theme.text }]}>Application Deadline (Optional)</Text>
                 <TextInput
                   style={[styles.input, { backgroundColor: theme.surface, color: theme.text, borderColor: theme.border }]}
-                  placeholder="e.g. 25 Nov 2026, Rolling basis, End of month"
+                  placeholder="e.g. 25 Dec 2026, Rolling basis, End of month"
                   placeholderTextColor={theme.textMuted}
                   value={jobDeadline}
                   onChangeText={setJobDeadline}
                 />
 
-                <Text style={[styles.label, { color: theme.text }]}>Job Description & Qualifications *</Text>
+                <Text style={[styles.label, { color: theme.text }]}>Internship Description & Skills *</Text>
                 <TextInput
                   style={[
                     styles.input,
@@ -2831,7 +2897,7 @@ function AuraWorkspace() {
                       textAlignVertical: 'top'
                     }
                   ]}
-                  placeholder="Paste or summarize role description, required skills, eligibility criteria..."
+                  placeholder="Paste or summarize internship responsibilities, required skills, eligibility..."
                   placeholderTextColor={theme.textMuted}
                   value={jobDescription}
                   onChangeText={setJobDescription}
@@ -2951,7 +3017,7 @@ function AuraWorkspace() {
                     <ActivityIndicator size="small" color="#fff" />
                   ) : (
                     <Text style={styles.primaryBtnText}>
-                      🚀 Submit for Placement In-Charge Review
+                      🚀 Submit for Internship In-Charge Review
                     </Text>
                   )}
                 </TouchableOpacity>
@@ -2964,7 +3030,7 @@ function AuraWorkspace() {
                 {inChargeDept && (
                   <View style={[styles.triggerBanner, { backgroundColor: theme.primarySoft, marginBottom: 10 }]}>
                     <Text style={{ color: theme.accent, fontSize: 12, fontWeight: 'bold' }}>
-                      🎓 You are the Department Placement In-Charge for: {inChargeDept}
+                      🎓 You are the Department Internship In-Charge for: {inChargeDept}
                     </Text>
                   </View>
                 )}
@@ -2983,7 +3049,7 @@ function AuraWorkspace() {
                       No Pending Approvals
                     </Text>
                     <Text style={{ color: theme.textMuted, fontSize: 12, textAlign: 'center', marginTop: 4 }}>
-                      All hiring opportunities targeting your eligible departments have been reviewed.
+                      All internship openings targeting your eligible departments have been reviewed.
                     </Text>
                   </View>
                 ) : (
@@ -3089,23 +3155,24 @@ function AuraWorkspace() {
               </View>
             )}
 
-            {/* VIEW 3: HIRING RADAR (Main Student / Campus Feed) */}
+            {/* VIEW 3: INTERN RADAR (Main Student / Campus Feed) */}
             {hiringSubTab === 'radar' && (
               <View style={{ marginTop: 8 }}>
                 {filteredJobs.length === 0 ? (
                   <View style={[styles.resourceCard, { backgroundColor: theme.card, borderColor: theme.border, padding: 24, alignItems: 'center' }]}>
                     <Text style={{ fontSize: 32, marginBottom: 8 }}>💼</Text>
                     <Text style={{ color: theme.text, fontWeight: 'bold', fontSize: 15 }}>
-                      No Hiring Openings Found
+                      No Internship Openings Found
                     </Text>
                     <Text style={{ color: theme.textMuted, fontSize: 12, textAlign: 'center', marginTop: 4 }}>
                       {localSearch.updates
-                        ? `No openings match "${localSearch.updates}".`
-                        : `No approved openings currently targeted to ${user.department} ${user.year ? `Year ${user.year}` : ''}.`}
+                        ? `No internships match "${localSearch.updates}".`
+                        : `No approved internships currently targeted to ${user.department} ${user.year ? `Year ${user.year}` : ''}.`}
                     </Text>
                   </View>
                 ) : (
                   filteredJobs.map((job) => {
+                    const hasLinkedInSource = Boolean(job.sourceUrl && job.sourceUrl.trim()) && !job.isManualPost;
                     return (
                       <View
                         key={job._id}
@@ -3123,10 +3190,19 @@ function AuraWorkspace() {
                               🏢 {job.company}
                             </Text>
                           </View>
-                          <View style={[styles.badge, { backgroundColor: theme.primarySoft, borderColor: theme.accent, borderWidth: 1 }]}>
-                            <Text style={{ color: theme.accent, fontSize: 11, fontWeight: 'bold' }}>
-                              {job.jobType}
-                            </Text>
+                          <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                            <View style={[styles.badge, { backgroundColor: theme.primarySoft, borderColor: theme.accent, borderWidth: 1 }]}>
+                              <Text style={{ color: theme.accent, fontSize: 11, fontWeight: 'bold' }}>
+                                {job.jobType || 'Internship'}
+                              </Text>
+                            </View>
+                            {hasLinkedInSource && (
+                              <View style={{ backgroundColor: 'rgba(10, 102, 194, 0.12)', borderColor: '#0a66c2', borderWidth: 1, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6 }}>
+                                <Text style={{ color: '#0a66c2', fontSize: 10, fontWeight: '700' }}>
+                                  🔗 LinkedIn Sourced
+                                </Text>
+                              </View>
+                            )}
                           </View>
                         </View>
 
@@ -3165,11 +3241,46 @@ function AuraWorkspace() {
                           </Text>
                         </View>
 
-                        <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+                          {hasLinkedInSource && (
+                            <TouchableOpacity
+                              style={[
+                                styles.previewBtn,
+                                {
+                                  borderColor: '#0a66c2',
+                                  backgroundColor: 'rgba(10, 102, 194, 0.10)',
+                                  flexGrow: 1,
+                                  minWidth: 130,
+                                  paddingVertical: 10,
+                                  paddingHorizontal: 12,
+                                  justifyContent: 'center',
+                                  alignItems: 'center'
+                                }
+                              ]}
+                              onPress={() => {
+                                Linking.openURL(job.sourceUrl).catch(() =>
+                                  Alert.alert('Link Error', 'Unable to open LinkedIn post link.')
+                                );
+                              }}
+                            >
+                              <Text style={{ color: '#0a66c2', fontWeight: 'bold', fontSize: 12 }}>
+                                💼 LinkedIn Post ↗
+                              </Text>
+                            </TouchableOpacity>
+                          )}
+
                           <TouchableOpacity
                             style={[
                               styles.primaryBtn,
-                              { backgroundColor: '#0284c7', flex: 1, paddingVertical: 10, flexDirection: 'row', justifyContent: 'center', alignItems: 'center' }
+                              {
+                                backgroundColor: '#0284c7',
+                                flex: 1,
+                                minWidth: 150,
+                                paddingVertical: 10,
+                                flexDirection: 'row',
+                                justifyContent: 'center',
+                                alignItems: 'center'
+                              }
                             ]}
                             onPress={() => {
                               if (job.applyUrl) {
@@ -3181,8 +3292,8 @@ function AuraWorkspace() {
                               }
                             }}
                           >
-                            <Text style={{ color: '#fff', fontWeight: 'bold', fontSize: 13 }}>
-                              Apply on LinkedIn / Portal ↗
+                            <Text style={{ color: '#fff', fontWeight: 'bold', fontSize: 12 }}>
+                              🌐 Apply on Website ↗
                             </Text>
                           </TouchableOpacity>
 
@@ -4311,89 +4422,6 @@ function AuraWorkspace() {
               </View>
             )}
 
-            {user.isPrimaryAdmin && (
-              <View
-                style={{
-                  backgroundColor: 'rgba(217, 119, 6, 0.12)',
-                  borderColor: '#d97706',
-                  borderWidth: 1.5,
-                  borderRadius: 10,
-                  padding: 12,
-                  marginBottom: 14
-                }}
-              >
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <Text style={{ color: '#d97706', fontWeight: 'bold', fontSize: 13 }}>
-                    👑 Primary Admin Dual-Account Switcher
-                  </Text>
-                  <View style={{ backgroundColor: '#d97706', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 }}>
-                    <Text style={{ color: '#fff', fontSize: 10, fontWeight: 'bold' }}>EXCLUSIVE</Text>
-                  </View>
-                </View>
-                <Text style={{ color: theme.textMuted, fontSize: 11, marginTop: 3, marginBottom: 8, lineHeight: 16 }}>
-                  Switch seamlessly into any student or senior student account to participate as a student, and return back to Primary Admin anytime.
-                </Text>
-
-                {/* ONE-TAP STUDENT PERSONAS */}
-                <Text style={{ color: theme.textSecondary, fontSize: 11, fontWeight: 'bold', marginBottom: 6 }}>
-                  ONE-TAP STUDENT PERSPECTIVE SWITCH:
-                </Text>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
-                  {[
-                    { label: '🎓 Yr 1 CSE Student', params: { presetRole: 'Student', presetDepartment: 'CSE', presetYear: 1 } },
-                    { label: '🚀 Yr 3 ECE Senior', params: { presetRole: 'Senior Student', presetDepartment: 'ECE', presetYear: 3 } },
-                    { label: '💻 Yr 4 IT Senior', params: { presetRole: 'Senior Student', presetDepartment: 'IT', presetYear: 4 } },
-                    { label: '🏛️ Yr 5 ARCH Senior', params: { presetRole: 'Senior Student', presetDepartment: 'ARCH', presetYear: 5 } }
-                  ].map((persona) => (
-                    <TouchableOpacity
-                      key={persona.label}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Switch to ${persona.label}`}
-                      style={[
-                        styles.chip,
-                        {
-                          backgroundColor: theme.card,
-                          borderColor: theme.border,
-                          paddingVertical: 5,
-                          paddingHorizontal: 10,
-                          minHeight: 32
-                        }
-                      ]}
-                      onPress={() => handleSwitchPresetPersona(persona.params)}
-                    >
-                      <Text style={{ color: theme.text, fontSize: 11, fontWeight: '600' }}>
-                        {persona.label}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-
-                {/* REAL REGISTERED ACCOUNTS DIRECTORY BUTTON */}
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  accessibilityLabel="Switch into specific registered student or faculty account"
-                  style={[
-                    styles.secondaryBtn,
-                    {
-                      borderColor: '#d97706',
-                      backgroundColor: 'rgba(217, 119, 6, 0.15)',
-                      paddingVertical: 8,
-                      borderRadius: 6,
-                      flexDirection: 'row',
-                      justifyContent: 'center',
-                      alignItems: 'center',
-                      gap: 6
-                    }
-                  ]}
-                  onPress={() => triggerTabTransition('approvals')}
-                >
-                  <Text style={{ color: '#d97706', fontSize: 12, fontWeight: 'bold' }}>
-                    👥 Switch to Any Registered Account in Directory ({adminUsers.length}) ↗
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            )}
-
             {/* PLUS ULTRA ACADEMY STATUS & BADGES */}
             <View
               style={{
@@ -5271,6 +5299,12 @@ function AuraWorkspace() {
           user={user}
           mainAdminBackup={mainAdminBackup}
           onExitPOV={handleSwitchBackToMainAdmin}
+          onRefreshData={handleManualRefresh}
+          isRefreshing={isRefreshing}
+          onOpenAuraSync={() => {
+            setAuraSyncFirstLogin(false);
+            setAuraSyncVisible(true);
+          }}
         />
 
         {/* ANIMATED MAIN VIEWPORT */}
@@ -5297,7 +5331,18 @@ function AuraWorkspace() {
         onClose={() => setPdfModal({ visible: false, url: '', title: '' })}
       />
 
-      {/* 1-TAP REVIEW & HIRING APPROVAL MODAL */}
+      {/* AURA SYNC ROLE-ADAPTIVE WALKTHROUGH */}
+      {auraSyncVisible && (
+        <AuraSyncWalkthrough
+          visible={auraSyncVisible}
+          user={user}
+          isFirstLoginAuto={auraSyncFirstLogin}
+          onClose={handleCloseAuraSync}
+          onNavigateToTab={(tabKey) => triggerTabTransition(tabKey)}
+        />
+      )}
+
+      {/* 1-TAP REVIEW & INTERNSHIP APPROVAL MODAL */}
       {reviewJobModal && (
         <Modal
           visible={true}
@@ -5310,7 +5355,7 @@ function AuraWorkspace() {
               <ScrollView showsVerticalScrollIndicator={false}>
                 <View style={styles.rowBetween}>
                   <Text style={[styles.cardTitle, { color: theme.text, fontSize: 17 }]}>
-                    ⚡ 1-Tap Opportunity Review
+                    ⚡ 1-Tap Internship Review
                   </Text>
                   <TouchableOpacity onPress={() => setReviewJobModal(null)} style={{ padding: 4 }}>
                     <Text style={{ color: theme.textMuted, fontSize: 16, fontWeight: 'bold' }}>✕</Text>

@@ -94,7 +94,14 @@ export const BUG_CATEGORIES = [
 
 export const BUG_SEVERITIES = ['Low', 'Medium', 'High', 'Critical'];
 
-export const JOB_TYPES = ['Internship', 'Full-Time', 'Part-Time', 'Hiring Challenge'];
+export const JOB_TYPES = [
+  'Internship',
+  'Summer Intern',
+  'Winter Intern',
+  'Research Intern',
+  'Co-op / Industrial',
+  'Virtual / Remote'
+];
 
 export const OPPORTUNITY_CATEGORIES = [
   'All',
@@ -108,7 +115,7 @@ export const BASE_ORDERED_TABS = [
   { key: 'library', baseLabel: 'Academic Library', shortLabel: 'Library', icon: '📚', desc: 'TRIZ Course ▸ Sem ▸ Type vault' },
   { key: 'qa', baseLabel: 'Q&A Board', shortLabel: 'Q&A Forum', icon: '💬', desc: 'Peer-to-peer discussion board' },
   { key: 'guides', baseLabel: 'Experiences & Guides', shortLabel: 'Guides', icon: '⭐', desc: 'Senior tips & 5-star ratings' },
-  { key: 'updates', baseLabel: 'Campus Updates', shortLabel: 'Updates', icon: '💼', desc: 'Hiring radar & placement approvals' },
+  { key: 'updates', baseLabel: 'Intern Radar', shortLabel: 'Intern Radar', icon: '💼', desc: 'Internships & 1-tap dept approvals' },
   { key: 'opportunities', baseLabel: 'National Perks & Opportunities', shortLabel: 'Opportunities', icon: '🎯', desc: 'Free webinars, hackathons & developer packs' },
   { key: 'laura', baseLabel: 'Ask LAURA AI', shortLabel: 'LAURA AI', icon: '🤖', desc: 'Verified-only RAG assistant' },
   { key: 'upload', baseLabel: 'Upload Hub', shortLabel: 'Upload', icon: '☁️', desc: 'Uploadthing + AI auto-tagging' },
