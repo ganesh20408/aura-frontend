@@ -63,6 +63,24 @@ import {
 // ============================================================================
 const BACKEND_URL = 'https://aura-backend-illn.onrender.com';
 
+const normalizeExternalUrl = (url) => {
+  const clean = typeof url === 'string' ? url.trim() : '';
+  if (!clean) return '';
+  return /^https?:\/\//i.test(clean) ? clean : `https://${clean}`;
+};
+
+const getSafeLinkedInUrl = (job) => {
+  if (!job || job.isManualPost) return null;
+  const raw = normalizeExternalUrl(job.sourceUrl);
+  if (!raw) return null;
+  // Guard against synthetic /jobs/view/<slug>-<shortId> links from earlier fallback runs
+  if (/linkedin\.com\/jobs\/view\/[a-z-]+-\d{1,7}\/?$/i.test(raw)) {
+    const query = encodeURIComponent(`${job.company || ''} Intern`.trim() || 'Engineering Intern');
+    return `https://www.linkedin.com/jobs/search?keywords=${query}&f_JT=I&location=India`;
+  }
+  return raw;
+};
+
 // --- ACCESSIBLE CHIP GROUP WITH 44pt TOUCH TARGET COMPLIANCE ---
 function AccessibleChipGroup({ options, selected, onSelect, multi = false, renderLabel }) {
   const { theme } = useAuraTheme();
@@ -3172,7 +3190,9 @@ function AuraWorkspace() {
                   </View>
                 ) : (
                   filteredJobs.map((job) => {
-                    const hasLinkedInSource = Boolean(job.sourceUrl && job.sourceUrl.trim()) && !job.isManualPost;
+                    const safeLinkedInUrl = getSafeLinkedInUrl(job);
+                    const safeApplyUrl = normalizeExternalUrl(job.applyUrl);
+                    const hasLinkedInSource = Boolean(safeLinkedInUrl);
                     return (
                       <View
                         key={job._id}
@@ -3258,7 +3278,7 @@ function AuraWorkspace() {
                                 }
                               ]}
                               onPress={() => {
-                                Linking.openURL(job.sourceUrl).catch(() =>
+                                Linking.openURL(safeLinkedInUrl).catch(() =>
                                   Alert.alert('Link Error', 'Unable to open LinkedIn post link.')
                                 );
                               }}
@@ -3283,8 +3303,8 @@ function AuraWorkspace() {
                               }
                             ]}
                             onPress={() => {
-                              if (job.applyUrl) {
-                                Linking.openURL(job.applyUrl).catch(() =>
+                              if (safeApplyUrl) {
+                                Linking.openURL(safeApplyUrl).catch(() =>
                                   Alert.alert('Link Error', 'Unable to open application link.')
                                 );
                               } else {
