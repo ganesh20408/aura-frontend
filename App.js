@@ -69,17 +69,39 @@ const normalizeExternalUrl = (url) => {
   return /^https?:\/\//i.test(clean) ? clean : `https://${clean}`;
 };
 
+const COMPANY_LINKEDIN_SLUGS = [
+  { match: /zoho/i, slug: 'zoho' },
+  { match: /l&t|ltts|larsen/i, slug: 'l-t-technology-services-limited' },
+  { match: /qualcomm/i, slug: 'qualcomm' },
+  { match: /cognizant/i, slug: 'cognizant' }
+];
+
+const getCompanyPostsFallbackUrl = (company) => {
+  const cleanCompany = typeof company === 'string' ? company.trim() : '';
+  const known = COMPANY_LINKEDIN_SLUGS.find((entry) => entry.match.test(cleanCompany));
+  if (known) {
+    return `https://www.linkedin.com/company/${known.slug}/posts/`;
+  }
+  const query = encodeURIComponent(`${cleanCompany} Intern`.trim() || 'Engineering Intern');
+  return `https://www.linkedin.com/jobs/search?keywords=${query}&f_JT=I&location=India`;
+};
+
 const getSafeLinkedInUrl = (job) => {
   if (!job || job.isManualPost) return null;
   const raw = normalizeExternalUrl(job.sourceUrl);
   if (!raw) return null;
-  // Guard against synthetic /jobs/view/<slug>-<shortId> links from earlier fallback runs
-  if (/linkedin\.com\/jobs\/view\/[a-z-]+-\d{1,7}\/?$/i.test(raw)) {
-    const query = encodeURIComponent(`${job.company || ''} Intern`.trim() || 'Engineering Intern');
-    return `https://www.linkedin.com/jobs/search?keywords=${query}&f_JT=I&location=India`;
+  // Route legacy synthetic /jobs/view/<slug>-<shortId> or loose /jobs/search links to verified company posts pages
+  if (
+    /linkedin\.com\/jobs\/view\/[a-z-]+-\d{1,7}\/?$/i.test(raw) ||
+    /linkedin\.com\/jobs\/search/i.test(raw)
+  ) {
+    return getCompanyPostsFallbackUrl(job.company);
   }
   return raw;
 };
+
+const isCompanyLinkedInPage = (url) =>
+  Boolean(url) && /linkedin\.com\/(company\/|jobs\/search)/i.test(url);
 
 // --- ACCESSIBLE CHIP GROUP WITH 44pt TOUCH TARGET COMPLIANCE ---
 function AccessibleChipGroup({ options, selected, onSelect, multi = false, renderLabel }) {
@@ -3193,6 +3215,8 @@ function AuraWorkspace() {
                     const safeLinkedInUrl = getSafeLinkedInUrl(job);
                     const safeApplyUrl = normalizeExternalUrl(job.applyUrl);
                     const hasLinkedInSource = Boolean(safeLinkedInUrl);
+                    const isCompanyPage =
+                      hasLinkedInSource && isCompanyLinkedInPage(safeLinkedInUrl);
                     return (
                       <View
                         key={job._id}
@@ -3219,7 +3243,7 @@ function AuraWorkspace() {
                             {hasLinkedInSource && (
                               <View style={{ backgroundColor: 'rgba(10, 102, 194, 0.12)', borderColor: '#0a66c2', borderWidth: 1, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6 }}>
                                 <Text style={{ color: '#0a66c2', fontSize: 10, fontWeight: '700' }}>
-                                  🔗 LinkedIn Sourced
+                                  {isCompanyPage ? '🏢 Company on LinkedIn' : '🔗 LinkedIn Sourced'}
                                 </Text>
                               </View>
                             )}
@@ -3279,12 +3303,17 @@ function AuraWorkspace() {
                               ]}
                               onPress={() => {
                                 Linking.openURL(safeLinkedInUrl).catch(() =>
-                                  Alert.alert('Link Error', 'Unable to open LinkedIn post link.')
+                                  Alert.alert(
+                                    'Link Error',
+                                    isCompanyPage
+                                      ? 'Unable to open company LinkedIn page.'
+                                      : 'Unable to open LinkedIn post link.'
+                                  )
                                 );
                               }}
                             >
                               <Text style={{ color: '#0a66c2', fontWeight: 'bold', fontSize: 12 }}>
-                                💼 LinkedIn Post ↗
+                                {isCompanyPage ? '🏢 Company on LinkedIn ↗' : '💼 LinkedIn Post ↗'}
                               </Text>
                             </TouchableOpacity>
                           )}
@@ -3331,6 +3360,24 @@ function AuraWorkspace() {
                             </TouchableOpacity>
                           )}
                         </View>
+
+                        {isCompanyPage && (
+                          <View
+                            style={{
+                              marginTop: 8,
+                              backgroundColor: 'rgba(10, 102, 194, 0.06)',
+                              borderLeftWidth: 2,
+                              borderLeftColor: '#0a66c2',
+                              paddingHorizontal: 10,
+                              paddingVertical: 6,
+                              borderRadius: 6
+                            }}
+                          >
+                            <Text style={{ color: theme.textMuted, fontSize: 11, lineHeight: 16 }}>
+                              💡 Tip: Check recent posts for recruiter internship updates.
+                            </Text>
+                          </View>
+                        )}
                       </View>
                     );
                   })
